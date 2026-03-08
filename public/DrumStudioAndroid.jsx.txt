@@ -1,0 +1,704 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Animated,
+  Dimensions,
+  ScrollView,
+  StatusBar,
+} from 'react-native';
+import Svg, { Path, Circle, Line, G } from 'react-native-svg';
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+// ─────────────────────────────────────────────
+// VU Meter Component
+// ─────────────────────────────────────────────
+const VUMeter = ({ level, color = '#00e5ff' }) => {
+  const bars = 20;
+  return (
+    <View style={styles.vuContainer}>
+      {Array.from({ length: bars }, (_, i) => {
+        const threshold = (i + 1) / bars;
+        const active = level >= threshold;
+        let barColor = color;
+        if (i >= 16) barColor = '#ff1744';
+        else if (i >= 13) barColor = '#ffab40';
+        
+        return (
+          <View
+            key={i}
+            style={[
+              styles.vuBar,
+              {
+                height: 60 * ((i + 1) / bars),
+                backgroundColor: active ? barColor : '#1a1a1a',
+              },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Rotary Knob Component
+// ─────────────────────────────────────────────
+const RotaryKnob = ({ value, label, color = '#00e5ff', size = 50 }) => {
+  const rotation = -135 + value * 270;
+  
+  return (
+    <View style={styles.knobContainer}>
+      <View style={[styles.knob, { width: size, height: size }]}>
+        <Svg width={size} height={size}>
+          <Circle
+            cx={size / 2}
+            cy={size / 2}
+            r={size / 2 - 2}
+            fill="url(#grad)"
+            stroke="#222"
+            strokeWidth="2"
+          />
+          <Line
+            x1={size / 2}
+            y1={4}
+            x2={size / 2}
+            y2={size / 2 - 4}
+            stroke={color}
+            strokeWidth="2"
+            strokeLinecap="round"
+            transform={`rotate(${rotation}, ${size / 2}, ${size / 2})`}
+          />
+          <Circle cx={size / 2} cy={size / 2} r="3" fill="#111" />
+        </Svg>
+      </View>
+      <Text style={styles.knobLabel}>{label}</Text>
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Fader Component (Vertical Slider)
+// ─────────────────────────────────────────────
+const Fader = ({ value, color = '#00e5ff' }) => {
+  return (
+    <View style={styles.faderContainer}>
+      <View style={styles.faderTrack}>
+        <View style={[styles.faderFill, { height: `${value * 100}%`, backgroundColor: color + '44' }]} />
+        <View style={[styles.faderThumb, { bottom: `${value * 100}%` }]} />
+      </View>
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Channel Strip Component
+// ─────────────────────────────────────────────
+const ChannelStrip = ({ name, state }) => {
+  const meterLevel = state.mute ? 0 : state.fader * (0.5 + Math.random() * 0.5);
+  const isMaster = name === 'MASTER';
+  
+  return (
+    <View style={[styles.channelStrip, isMaster && styles.channelStripMaster]}>
+      <Text style={[styles.channelName, state.solo && styles.channelNameSolo]}>{name}</Text>
+      
+      <View style={styles.channelButtons}>
+        <TouchableOpacity style={[styles.channelBtn, state.solo && styles.channelBtnSolo]}>
+          <Text style={[styles.channelBtnText, state.solo && styles.channelBtnTextActive]}>S</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.channelBtn, state.mute && styles.channelBtnMute]}>
+          <Text style={[styles.channelBtnText, state.mute && styles.channelBtnTextActive]}>M</Text>
+        </TouchableOpacity>
+      </View>
+      
+      <VUMeter level={meterLevel} color={isMaster ? '#ffab40' : '#00e5ff'} />
+      
+      <View style={styles.channelKnobs}>
+        <RotaryKnob value={state.pan} label="PAN" size={36} />
+        <RotaryKnob value={state.send} label="SND" color="#69f0ae" size={36} />
+      </View>
+      
+      <Fader value={state.fader} color={isMaster ? '#ffab40' : '#00e5ff'} />
+      
+      <Text style={styles.channelLevel}>{Math.round(state.fader * 100)}</Text>
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Waveform Display Component
+// ─────────────────────────────────────────────
+const WaveformDisplay = ({ playing }) => {
+  const animValue = useRef(new Animated.Value(0)).current;
+  
+  useEffect(() => {
+    if (playing) {
+      Animated.loop(
+        Animated.timing(animValue, {
+          toValue: 1,
+          duration: 2000,
+          useNativeDriver: true,
+        })
+      ).start();
+    }
+  }, [playing]);
+  
+  return (
+    <View style={styles.waveformContainer}>
+      <Svg width={SCREEN_WIDTH - 32} height={120}>
+        {/* Grid lines */}
+        {Array.from({ length: 8 }, (_, i) => (
+          <Line
+            key={`v-${i}`}
+            x1={i * ((SCREEN_WIDTH - 32) / 7)}
+            y1={0}
+            x2={i * ((SCREEN_WIDTH - 32) / 7)}
+            y2={120}
+            stroke="#1a1a1a"
+            strokeWidth="1"
+          />
+        ))}
+        {Array.from({ length: 4 }, (_, i) => (
+          <Line
+            key={`h-${i}`}
+            x1={0}
+            y1={i * 30}
+            x2={SCREEN_WIDTH - 32}
+            y2={i * 30}
+            stroke="#141414"
+            strokeWidth="1"
+          />
+        ))}
+        
+        {/* Waveform paths - simplified for React Native */}
+        <Path
+          d={`M 0 60 Q 50 40, 100 60 T 200 60 T 300 60 T ${SCREEN_WIDTH - 32} 60`}
+          stroke="#00e5ff"
+          strokeWidth="2"
+          fill="none"
+          opacity={0.6}
+        />
+        <Path
+          d={`M 0 60 Q 50 50, 100 60 T 200 60 T 300 60 T ${SCREEN_WIDTH - 32} 60`}
+          stroke="#ff5722"
+          strokeWidth="1.5"
+          fill="none"
+          opacity={0.4}
+        />
+      </Svg>
+      
+      {playing && (
+        <View style={[styles.playhead, { left: '30%' }]} />
+      )}
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Transport Controls
+// ─────────────────────────────────────────────
+const Transport = ({ playing, onPlay, onStop, onRecord }) => {
+  const [recording, setRecording] = useState(false);
+  
+  return (
+    <View style={styles.transportContainer}>
+      <TouchableOpacity
+        style={[styles.transportBtn, styles.recordBtn, recording && styles.recordBtnActive]}
+        onPress={() => { setRecording(!recording); onRecord?.(!recording); }}
+      >
+        <View style={[styles.recordDot, recording && styles.recordDotActive]} />
+      </TouchableOpacity>
+      
+      <TouchableOpacity
+        style={[styles.transportBtn, styles.playBtn, playing && styles.playBtnActive]}
+        onPress={onPlay}
+      >
+        {playing ? (
+          <View style={styles.pauseIcon}>
+            <View style={styles.pauseBar} />
+            <View style={styles.pauseBar} />
+          </View>
+        ) : (
+          <View style={styles.playIcon} />
+        )}
+      </TouchableOpacity>
+      
+      <TouchableOpacity style={[styles.transportBtn, styles.stopBtn]} onPress={onStop}>
+        <View style={styles.stopIcon} />
+      </TouchableOpacity>
+      
+      <View style={styles.timeDisplay}>
+        <Text style={styles.timeText}>00:00:00</Text>
+      </View>
+      
+      <View style={styles.bpmDisplay}>
+        <Text style={styles.bpmValue}>120</Text>
+        <Text style={styles.bpmLabel}>BPM</Text>
+      </View>
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Pipeline Status
+// ─────────────────────────────────────────────
+const PipelineStatus = ({ stage }) => {
+  const stages = ['IDLE', 'SEPARATING', 'MIDI EXTRACT', 'RENDERING', 'COMPLETE'];
+  const activeIdx = stages.indexOf(stage);
+  
+  return (
+    <View style={styles.pipelineContainer}>
+      <Text style={styles.pipelineLabel}>PIPELINE</Text>
+      {stages.map((s, i) => (
+        <View key={s} style={styles.pipelineStage}>
+          <View style={[
+            styles.pipelineDot,
+            i <= activeIdx && (i === activeIdx && stage !== 'COMPLETE' && stage !== 'IDLE'
+              ? styles.pipelineDotActive
+              : styles.pipelineDotComplete)
+          ]} />
+          <Text style={[
+            styles.pipelineStageText,
+            i <= activeIdx && styles.pipelineStageTextActive
+          ]}>{s}</Text>
+        </View>
+      ))}
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────
+// File Upload Button
+// ─────────────────────────────────────────────
+const FileUpload = ({ onUpload }) => {
+  return (
+    <TouchableOpacity style={styles.uploadBtn} onPress={onUpload}>
+      <Text style={styles.uploadText}>DROP WAV OR TAP</Text>
+    </TouchableOpacity>
+  );
+};
+
+// ─────────────────────────────────────────────
+// Main App Component
+// ─────────────────────────────────────────────
+export default function DrumStudioAndroid() {
+  const [playing, setPlaying] = useState(false);
+  const [pipelineStage, setPipelineStage] = useState('IDLE');
+  const [channels] = useState([
+    { name: 'KICK', fader: 0.7, pan: 0.5, send: 0.3, mute: false, solo: false },
+    { name: 'SNARE', fader: 0.75, pan: 0.5, send: 0.35, mute: false, solo: false },
+    { name: 'HAT', fader: 0.65, pan: 0.5, send: 0.4, mute: false, solo: false },
+    { name: 'PERC', fader: 0.6, pan: 0.5, send: 0.25, mute: false, solo: false },
+    { name: 'BASS', fader: 0.8, pan: 0.5, send: 0.2, mute: false, solo: false },
+    { name: 'MID', fader: 0.7, pan: 0.5, send: 0.3, mute: false, solo: false },
+    { name: 'HIGH', fader: 0.65, pan: 0.5, send: 0.35, mute: false, solo: false },
+    { name: 'MASTER', fader: 0.85, pan: 0.5, send: 0, mute: false, solo: false },
+  ]);
+  
+  const handleUpload = () => {
+    // Trigger file picker and Firebase upload
+    setPipelineStage('SEPARATING');
+    setTimeout(() => setPipelineStage('MIDI EXTRACT'), 1200);
+    setTimeout(() => setPipelineStage('RENDERING'), 2400);
+    setTimeout(() => setPipelineStage('COMPLETE'), 3600);
+  };
+  
+  return (
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#080808" />
+      
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>BUILDWHILEBLEEDING</Text>
+        <Text style={styles.headerSubtitle}>DRUM SEPARATION STUDIO</Text>
+        <View style={styles.statusDots}>
+          <View style={[styles.statusDot, { backgroundColor: '#ff1744' }]} />
+          <View style={[styles.statusDot, { backgroundColor: '#ffab40' }]} />
+          <View style={[styles.statusDot, { backgroundColor: '#00e5ff' }]} />
+        </View>
+      </View>
+      
+      {/* Waveform */}
+      <WaveformDisplay playing={playing} />
+      
+      {/* Transport */}
+      <Transport
+        playing={playing}
+        onPlay={() => setPlaying(!playing)}
+        onStop={() => { setPlaying(false); }}
+        onRecord={() => {}}
+      />
+      
+      {/* Pipeline Status */}
+      <PipelineStatus stage={pipelineStage} />
+      
+      {/* Upload Button */}
+      <FileUpload onUpload={handleUpload} />
+      
+      {/* Mixer - Horizontal Scrollable */}
+      <ScrollView
+        horizontal
+        style={styles.mixerScroll}
+        contentContainerStyle={styles.mixerContent}
+        showsHorizontalScrollIndicator={false}
+      >
+        {channels.map((ch) => (
+          <ChannelStrip key={ch.name} name={ch.name} state={ch} />
+        ))}
+      </ScrollView>
+      
+      {/* Footer */}
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>DEMUCS · BASIC PITCH · FIREBASE</Text>
+      </View>
+    </View>
+  );
+}
+
+// ─────────────────────────────────────────────
+// Styles
+// ─────────────────────────────────────────────
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#080808',
+  },
+  header: {
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1a1a1a',
+  },
+  headerTitle: {
+    fontSize: 18,
+    letterSpacing: 4,
+    color: '#00e5ff',
+    fontWeight: 'bold',
+    textShadowColor: '#00e5ff33',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
+  },
+  headerSubtitle: {
+    fontSize: 8,
+    color: '#333',
+    letterSpacing: 2,
+    marginTop: 2,
+  },
+  statusDots: {
+    position: 'absolute',
+    right: 16,
+    top: 16,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  waveformContainer: {
+    marginHorizontal: 16,
+    marginVertical: 12,
+    backgroundColor: '#0a0a0a',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#1a1a1a',
+    overflow: 'hidden',
+  },
+  playhead: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 2,
+    backgroundColor: '#fff',
+    opacity: 0.7,
+  },
+  transportContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+    backgroundColor: '#111',
+    marginHorizontal: 16,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#1e1e1e',
+  },
+  transportBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#1a1a1a',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  recordBtn: {},
+  recordBtnActive: {
+    backgroundColor: '#ff1744',
+  },
+  recordDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#ff1744',
+  },
+  recordDotActive: {
+    backgroundColor: '#fff',
+  },
+  playBtn: {},
+  playBtnActive: {
+    backgroundColor: '#00e5ff',
+  },
+  playIcon: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 10,
+    borderLeftColor: '#00e5ff',
+    borderTopWidth: 7,
+    borderTopColor: 'transparent',
+    borderBottomWidth: 7,
+    borderBottomColor: 'transparent',
+    marginLeft: 2,
+  },
+  pauseIcon: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  pauseBar: {
+    width: 4,
+    height: 14,
+    backgroundColor: '#000',
+    borderRadius: 1,
+  },
+  stopBtn: {},
+  stopIcon: {
+    width: 12,
+    height: 12,
+    backgroundColor: '#666',
+    borderRadius: 2,
+  },
+  timeDisplay: {
+    backgroundColor: '#0a0a0a',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#1a1a1a',
+    marginLeft: 'auto',
+  },
+  timeText: {
+    fontFamily: 'monospace',
+    fontSize: 14,
+    color: '#00e5ff',
+    letterSpacing: 2,
+  },
+  bpmDisplay: {
+    alignItems: 'center',
+  },
+  bpmValue: {
+    fontFamily: 'monospace',
+    fontSize: 16,
+    color: '#ffab40',
+    fontWeight: 'bold',
+  },
+  bpmLabel: {
+    fontSize: 7,
+    color: '#444',
+    letterSpacing: 1,
+  },
+  pipelineContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#0d0d0d',
+    marginHorizontal: 16,
+    marginTop: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#1a1a1a',
+    gap: 6,
+  },
+  pipelineLabel: {
+    fontSize: 7,
+    color: '#333',
+    letterSpacing: 1,
+    marginRight: 4,
+  },
+  pipelineStage: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  pipelineDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#1a1a1a',
+  },
+  pipelineDotActive: {
+    backgroundColor: '#ffab40',
+  },
+  pipelineDotComplete: {
+    backgroundColor: '#00e5ff',
+  },
+  pipelineStageText: {
+    fontSize: 7,
+    color: '#2a2a2a',
+    letterSpacing: 0.5,
+  },
+  pipelineStageTextActive: {
+    color: '#555',
+  },
+  uploadBtn: {
+    marginHorizontal: 16,
+    marginVertical: 10,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: '#222',
+    borderStyle: 'dashed',
+    borderRadius: 6,
+    backgroundColor: '#0a0a0a',
+  },
+  uploadText: {
+    fontSize: 9,
+    color: '#333',
+    letterSpacing: 2,
+    textAlign: 'center',
+  },
+  mixerScroll: {
+    flex: 1,
+    marginTop: 10,
+  },
+  mixerContent: {
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    backgroundColor: '#0d0d0d',
+    gap: 6,
+  },
+  channelStrip: {
+    width: 70,
+    backgroundColor: '#111',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#222',
+    padding: 8,
+    alignItems: 'center',
+    gap: 6,
+  },
+  channelStripMaster: {
+    width: 85,
+    marginLeft: 10,
+  },
+  channelName: {
+    fontSize: 8,
+    color: '#00e5ff',
+    letterSpacing: 1.5,
+    fontWeight: 'bold',
+  },
+  channelNameSolo: {
+    color: '#ffab40',
+  },
+  channelButtons: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  channelBtn: {
+    width: 22,
+    height: 16,
+    borderRadius: 3,
+    backgroundColor: '#1f1f1f',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  channelBtnSolo: {
+    backgroundColor: '#ffab40',
+  },
+  channelBtnMute: {
+    backgroundColor: '#ff1744',
+  },
+  channelBtnText: {
+    fontSize: 7,
+    color: '#555',
+    fontWeight: 'bold',
+  },
+  channelBtnTextActive: {
+    color: '#fff',
+  },
+  vuContainer: {
+    flexDirection: 'row',
+    gap: 1.5,
+    alignItems: 'flex-end',
+    height: 60,
+  },
+  vuBar: {
+    width: 2.5,
+    borderRadius: 1,
+  },
+  channelKnobs: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  knobContainer: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  knob: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  knobLabel: {
+    fontSize: 7,
+    color: '#555',
+    letterSpacing: 0.5,
+  },
+  faderContainer: {
+    width: 12,
+    height: 100,
+  },
+  faderTrack: {
+    flex: 1,
+    backgroundColor: '#111',
+    borderRadius: 6,
+    position: 'relative',
+  },
+  faderFill: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    borderRadius: 6,
+  },
+  faderThumb: {
+    position: 'absolute',
+    left: -4,
+    width: 20,
+    height: 12,
+    backgroundColor: '#2a2a2a',
+    borderRadius: 3,
+    borderWidth: 1,
+    borderColor: '#444',
+  },
+  channelLevel: {
+    fontSize: 7,
+    color: '#444',
+    letterSpacing: 0.5,
+  },
+  footer: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#1a1a1a',
+  },
+  footerText: {
+    fontSize: 6,
+    color: '#222',
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
+});
